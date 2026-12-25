@@ -30,4 +30,4 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ArcSkin"
-include(":app")
+include(":app", ":xposed-stub")

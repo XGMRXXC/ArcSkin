@@ -162,7 +162,7 @@ class SettingsActivity : ComponentActivity() {
         bgSrc: String,
         dynamicBg: Boolean,
         debug: Boolean,
-    ): Boolean {
+    ): SharedConfig.SyncReport {
         sp.edit()
             .putBoolean(Prefs.KEY_ENABLED, enabled)
             .putString(Prefs.KEY_THEME_ID, activeThemeId)
@@ -249,13 +249,13 @@ class SettingsActivity : ComponentActivity() {
             activeThemeId = matched
 
             scope.launch {
-                val pushed = withContext(Dispatchers.IO) {
+                val report = withContext(Dispatchers.IO) {
                     saveAndSync(en, matched, ns, ts, es, bs, dyn, dbg)
                 }
-                syncHint = if (pushed) {
-                    "已同步主题库到游戏（可直接在游戏「设置 → 视觉」切换）"
-                } else {
-                    "已保存本地配置（首次请在 LSPosed 中启用模块并授予存储同步权限）"
+                syncHint = when {
+                    report.rootPushed -> "已同步主题库到游戏（Root 直写 + 免Root Provider 双通道就绪）"
+                    report.providerReady -> "免Root 同步已就绪（通过 ContentProvider + 广播自动同步至游戏，支持 LSPatch / LSPosed）"
+                    else -> "已保存本地配置，进入游戏后将自动拉取最新主题"
                 }
                 if (toastMsg != null) notify(toastMsg)
             }
@@ -952,10 +952,10 @@ class SettingsActivity : ComponentActivity() {
                 GlassCard(modifier = Modifier.fillMaxWidth()) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         Text(
-                            text = "1. 游戏内直接切换主题：打开 Arcaea「设置 → 视觉」翻到最后一页（帧率右侧），点击「ArcSkin 主题」即可直接在「关闭 / 简约 / 官方全暗 / 官方全亮 / 已保存及导入主题」之间循环切换并即时热换肤，无需切回本 App。\n\n" +
-                                "2. 官方全暗 / 官方全亮：直接重定向至游戏内置的官方 Conflict 暗侧或 Light 亮侧资源，不占空间，对应曲绘自动切为同曲包暗/亮侧或官方默认背景。\n\n" +
+                            text = "1. 兼容 LSPosed 与免 Root LSPatch：同时内置 libxposed API 102 与传统 Xposed API 82 双入口，并通过免 Root ContentProvider + 广播通道同步主题包与配置，无需授予本 App Root 权限。\n\n" +
+                                "2. 游戏内直接切换主题：打开 Arcaea「设置 → 视觉」翻到最后一页（帧率右侧），点击「ArcSkin 主题」即可直接在「关闭 / 简约 / 官方全暗 / 官方全亮 / 已保存及导入主题」之间循环切换并即时热换肤，无需切回本 App。\n\n" +
                                 "3. 主题混搭与备份：所有内置与导入主题都可按音符、轨道、特效、背景 4 个槽位自由混搭，并支持保存与导出 .arcskin.zip 分享。\n\n" +
-                                "4. 本模块仅做纯本地贴图外观重定向与界面选项注入，不修改游戏数值或判定，建议仅在本地练习使用。",
+                                "4. 免责声明：本模块仅做纯本地贴图外观重定向与界面选项注入，不修改游戏数值或判定；LSPatch 重打包会改变游戏签名，建议仅用于本地离线练习，风险自负。",
                             fontSize = 13.sp,
                             lineHeight = 20.sp,
                             color = MiuixTheme.colorScheme.onSurfaceVariantSummary,

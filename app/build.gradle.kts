@@ -14,8 +14,8 @@ android {
         applicationId = "io.github.arcskin"
         minSdk = 26
         targetSdk = 37
-        versionCode = 19
-        versionName = "2.3.0"
+        versionCode = 20
+        versionName = "2.4.0"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -63,6 +63,9 @@ android {
     }
 
     packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
         resources.excludes += setOf(
             "/META-INF/{AL2.0,LGPL2.1}",
             "META-INF/DEPENDENCIES",
@@ -91,6 +94,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 dependencies {
     compileOnly(libs.libxposed.api)
+    compileOnly(project(":xposed-stub"))
 
     implementation(libs.miuix)
     implementation(libs.miuix.core)

@@ -3,15 +3,29 @@ package io.github.arcskin
 import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
+import android.net.Uri
+import android.os.Bundle
 import android.util.Base64
 import android.util.Log
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
+import java.nio.charset.StandardCharsets
+import java.util.zip.ZipEntry
+import java.util.zip.ZipInputStream
+import java.util.zip.ZipOutputStream
 
 internal object SharedConfig {
 
     private const val TAG = "ArcSkinCfg"
     private const val FILE_NAME = "arcskin.cfg"
     private const val PRESETS_FILE = "arcskin_presets.cfg"
+    private const val BUNDLE_FILE = "arcskin_themes_bundle.zip"
+    private const val BUNDLE_STAMP_FILE = "arcskin_themes_bundle.stamp"
+    private const val GAME_THEMES_DIR = "arcskin_themes"
+    private const val MAX_BUNDLE_BYTES = 96L * 1024L * 1024L
 
     val GAME_PACKAGES = arrayOf("moe.low.arc", "moe.low.arcdark")
 
@@ -21,6 +35,19 @@ internal object SharedConfig {
         "/debug_ramdisk/su",
         "/data/adb/ksu/bin/su",
         "/sbin/su",
+    )
+
+    data class SyncReport(
+        val rootPushed: Boolean,
+        val broadcastSent: Boolean,
+        val providerReady: Boolean,
+    )
+
+    class ProviderPullResult(
+        @JvmField val configUpdated: Boolean,
+        @JvmField val presetsUpdated: Boolean,
+        @JvmField val bundleStamp: String,
+        @JvmField val rev: Long,
     )
 
     class Snapshot {
@@ -65,7 +92,10 @@ internal object SharedConfig {
     }
 
     @JvmStatic
-    fun writeAndBroadcast(ctx: Context, sp: SharedPreferences): Boolean {
+    fun hasRootBinary(): Boolean = SU_BINS.any { runCatching { File(it).exists() }.getOrDefault(false) }
+
+    @JvmStatic
+    fun writeAndBroadcast(ctx: Context, sp: SharedPreferences): SyncReport {
         val rev = System.currentTimeMillis()
         sp.edit().putLong(Prefs.KEY_SYNC_REV, rev).apply()
 
@@ -82,39 +112,44 @@ internal object SharedConfig {
         }
 
         val body = snap.toConfigText()
+        var providerReady = false
         try {
-            File(ctx.filesDir, FILE_NAME).writeText(body)
+            File(ctx.filesDir, FILE_NAME).writeText(body, StandardCharsets.UTF_8)
+            providerReady = true
         } catch (_: Throwable) {
         }
 
-        // Build full user presets catalog so Arcaea's in-game Visual Settings can switch themes directly
         val userThemes = ThemeManager.loadUserThemes(ctx)
         val presetsBody = buildPresetsText(userThemes)
         try {
-            File(ctx.filesDir, PRESETS_FILE).writeText(presetsBody)
+            File(ctx.filesDir, PRESETS_FILE).writeText(presetsBody, StandardCharsets.UTF_8)
         } catch (_: Throwable) {
         }
 
-        val customIds = LinkedHashSet<String>()
-        customIds.addAll(snap.referencedCustomThemeIds())
-        for (t in userThemes) {
-            if (t.hasCustomNotes || t.hasCustomTrack || t.hasCustomEffects || t.hasCustomBg) {
-                customIds.add(t.id)
+        val customIds = collectCustomThemeIds(snap, userThemes)
+        val bundleStamp = rebuildThemesBundleIfChanged(ctx, customIds)
+
+        // Optional Root push fallback (only attempted if su exists; never blocks rootless LSPatch!)
+        var rootPushed = false
+        if (hasRootBinary()) {
+            for (pkg in GAME_PACKAGES) {
+                for (tid in customIds) {
+                    pushCustomThemeDir(ctx, pkg, tid)
+                }
+                pushTextFileToGame(pkg, PRESETS_FILE, presetsBody)
+                if (pushTextFileToGame(pkg, FILE_NAME, body)) rootPushed = true
             }
         }
 
-        var ok = false
-        for (pkg in GAME_PACKAGES) {
-            for (tid in customIds) {
-                pushCustomThemeDir(ctx, pkg, tid)
-            }
-            pushTextFileToGame(pkg, PRESETS_FILE, presetsBody)
-            if (pushTextFileToGame(pkg, FILE_NAME, body)) ok = true
-        }
-
-        // Send live broadcast AFTER custom theme files are staged so hot-swap reads fresh files
+        // Rootless live broadcast + explicit ContentProvider URI read grant (works on Android 11-17 without su)
+        val bundleUri = Uri.parse(Prefs.BUNDLE_URI)
+        var broadcastSent = false
         for (pkg in GAME_PACKAGES) {
             try {
+                try {
+                    ctx.grantUriPermission(pkg, bundleUri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } catch (_: Throwable) {
+                }
                 val intent = Intent(Prefs.ACTION_CONFIG).apply {
                     setPackage(pkg)
                     putExtra(Prefs.KEY_ENABLED, snap.enabled)
@@ -126,13 +161,276 @@ internal object SharedConfig {
                     putExtra(Prefs.KEY_DYNAMIC_BG, snap.dynamicBg)
                     putExtra(Prefs.KEY_DEBUG, snap.debug)
                     putExtra(Prefs.KEY_SYNC_REV, snap.syncRev)
+                    putExtra(Prefs.EXTRA_CONFIG_TEXT, body)
+                    putExtra(Prefs.EXTRA_PRESETS_TEXT, presetsBody)
+                    putExtra(Prefs.EXTRA_BUNDLE_STAMP, bundleStamp)
+                    putExtra(Prefs.EXTRA_BUNDLE_URI, Prefs.BUNDLE_URI)
                 }
                 ctx.sendBroadcast(intent)
+                broadcastSent = true
             } catch (_: Throwable) {
             }
         }
 
-        return ok
+        return SyncReport(
+            rootPushed = rootPushed,
+            broadcastSent = broadcastSent,
+            providerReady = providerReady,
+        )
+    }
+
+    /** Called by ArcSkinProvider to serve current state to the game process without root. */
+    @JvmStatic
+    fun buildProviderStateBundle(ctx: Context): Bundle {
+        val cfgFile = File(ctx.filesDir, FILE_NAME)
+        val presetsFile = File(ctx.filesDir, PRESETS_FILE)
+        val stampFile = File(ctx.filesDir, BUNDLE_STAMP_FILE)
+
+        val cfgText = if (cfgFile.exists()) runCatching { cfgFile.readText(StandardCharsets.UTF_8) }.getOrDefault("") else ""
+        val presetsText = if (presetsFile.exists()) runCatching { presetsFile.readText(StandardCharsets.UTF_8) }.getOrDefault("") else ""
+        var stamp = if (stampFile.exists()) runCatching { stampFile.readText(StandardCharsets.UTF_8).trim() }.getOrDefault("") else ""
+        if (stamp.isEmpty()) {
+            val userThemes = ThemeManager.loadUserThemes(ctx)
+            stamp = rebuildThemesBundleIfChanged(ctx, collectCustomThemeIds(null, userThemes))
+        }
+        val rev = parseRev(cfgText)
+        return Bundle().apply {
+            putString(Prefs.EXTRA_CONFIG_TEXT, cfgText)
+            putString(Prefs.EXTRA_PRESETS_TEXT, presetsText)
+            putString(Prefs.EXTRA_BUNDLE_STAMP, stamp)
+            putLong(Prefs.KEY_SYNC_REV, rev)
+        }
+    }
+
+    /** Ensures the packed custom-themes ZIP exists for ArcSkinProvider.openFile(). */
+    @JvmStatic
+    fun ensureThemesBundleFile(ctx: Context): File {
+        val f = File(ctx.filesDir, BUNDLE_FILE)
+        if (!f.exists()) {
+            val userThemes = ThemeManager.loadUserThemes(ctx)
+            rebuildThemesBundleIfChanged(ctx, collectCustomThemeIds(null, userThemes))
+        }
+        return f
+    }
+
+    /**
+     * Called inside the game process (rootless!) to pull latest config, preset menu list,
+     * and custom theme pack ZIP directly from ArcSkinProvider.
+     */
+    @JvmStatic
+    fun pullFromProvider(gameCtx: Context, currentRev: Long, lastBundleStamp: String): ProviderPullResult? {
+        val bundle = try {
+            gameCtx.contentResolver.call(
+                Uri.parse(Prefs.PROVIDER_URI),
+                Prefs.METHOD_GET_STATE,
+                null,
+                null,
+            )
+        } catch (t: Throwable) {
+            return null
+        } ?: return null
+
+        val remoteRev = bundle.getLong(Prefs.KEY_SYNC_REV, 0L)
+        val cfgText = bundle.getString(Prefs.EXTRA_CONFIG_TEXT, "").orEmpty()
+        val presetsText = bundle.getString(Prefs.EXTRA_PRESETS_TEXT, "").orEmpty()
+        val remoteStamp = bundle.getString(Prefs.EXTRA_BUNDLE_STAMP, "").orEmpty()
+
+        var cfgUpdated = false
+        var presetsUpdated = false
+        var appliedStamp = lastBundleStamp
+
+        // Unpack custom themes bundle FIRST so files exist before config triggers hot-swap
+        if (remoteStamp.isNotEmpty() && remoteStamp != lastBundleStamp) {
+            if (unpackBundleFromUri(gameCtx, Uri.parse(Prefs.BUNDLE_URI), remoteStamp)) {
+                appliedStamp = remoteStamp
+            }
+        }
+
+        if (presetsText.isNotEmpty() || File(gameCtx.filesDir, PRESETS_FILE).exists()) {
+            val pf = File(gameCtx.filesDir, PRESETS_FILE)
+            val existing = if (pf.exists()) runCatching { pf.readText(StandardCharsets.UTF_8) }.getOrDefault("") else ""
+            if (existing != presetsText) {
+                runCatching {
+                    pf.writeText(presetsText, StandardCharsets.UTF_8)
+                    presetsUpdated = true
+                }
+            }
+        }
+
+        if (cfgText.isNotEmpty() && remoteRev > currentRev) {
+            val gf = gameFile(gameCtx)
+            val localRev = if (gf.exists()) parseRev(runCatching { gf.readText(StandardCharsets.UTF_8) }.getOrDefault("")) else 0L
+            if (remoteRev > localRev) {
+                runCatching {
+                    gf.writeText(cfgText, StandardCharsets.UTF_8)
+                    cfgUpdated = true
+                }
+            }
+        }
+
+        return ProviderPullResult(cfgUpdated, presetsUpdated, appliedStamp, maxOf(currentRev, remoteRev))
+    }
+
+    /**
+     * Called inside the game process when ACTION_CONFIG broadcast arrives.
+     * Persists config & presets locally and unpacks any updated custom theme ZIP via granted URI.
+     */
+    @JvmStatic
+    fun applyBroadcastPayload(gameCtx: Context, intent: Intent, lastBundleStamp: String): String {
+        var appliedStamp = lastBundleStamp
+        val remoteStamp = intent.getStringExtra(Prefs.EXTRA_BUNDLE_STAMP).orEmpty()
+        val bundleUriStr = intent.getStringExtra(Prefs.EXTRA_BUNDLE_URI).orEmpty()
+        if (remoteStamp.isNotEmpty() && remoteStamp != lastBundleStamp && bundleUriStr.isNotEmpty()) {
+            if (unpackBundleFromUri(gameCtx, Uri.parse(bundleUriStr), remoteStamp)) {
+                appliedStamp = remoteStamp
+            }
+        }
+
+        val presetsText = intent.getStringExtra(Prefs.EXTRA_PRESETS_TEXT)
+        if (presetsText != null) {
+            runCatching {
+                File(gameCtx.filesDir, PRESETS_FILE).writeText(presetsText, StandardCharsets.UTF_8)
+            }
+        }
+
+        val cfgText = intent.getStringExtra(Prefs.EXTRA_CONFIG_TEXT)
+        if (!cfgText.isNullOrEmpty()) {
+            runCatching {
+                gameFile(gameCtx).writeText(cfgText, StandardCharsets.UTF_8)
+            }
+        }
+        return appliedStamp
+    }
+
+    /** Reads the last unpacked custom-theme bundle stamp cached inside the game's filesDir. */
+    @JvmStatic
+    fun readLocalBundleStamp(gameCtx: Context): String {
+        val f = File(File(gameCtx.filesDir, GAME_THEMES_DIR), ".bundle_stamp")
+        if (!f.exists()) return ""
+        return runCatching { f.readText(StandardCharsets.UTF_8).trim() }.getOrDefault("")
+    }
+
+    private fun unpackBundleFromUri(gameCtx: Context, uri: Uri, stamp: String): Boolean {
+        val themesRoot = File(gameCtx.filesDir, GAME_THEMES_DIR)
+        val tmpRoot = File(gameCtx.filesDir, "${GAME_THEMES_DIR}_tmp")
+        return try {
+            val ins = gameCtx.contentResolver.openInputStream(uri) ?: return false
+            if (tmpRoot.exists()) tmpRoot.deleteRecursively()
+            tmpRoot.mkdirs()
+
+            var totalBytes = 0L
+            var count = 0
+            ZipInputStream(BufferedInputStream(ins)).use { zis ->
+                val buf = ByteArray(16384)
+                while (true) {
+                    val entry = zis.nextEntry ?: break
+                    if (entry.isDirectory) {
+                        zis.closeEntry()
+                        continue
+                    }
+                    val name = entry.name.replace('\\', '/').trimStart('/')
+                    if (name.isEmpty() || name.contains("..")) {
+                        zis.closeEntry()
+                        continue
+                    }
+                    val out = File(tmpRoot, name)
+                    out.parentFile?.mkdirs()
+                    FileOutputStream(out).use { fos ->
+                        while (true) {
+                            val r = zis.read(buf)
+                            if (r <= 0) break
+                            totalBytes += r
+                            if (totalBytes > MAX_BUNDLE_BYTES) {
+                                error("Bundle exceeds size limit")
+                            }
+                            fos.write(buf, 0, r)
+                        }
+                    }
+                    count++
+                    zis.closeEntry()
+                }
+            }
+            File(tmpRoot, ".bundle_stamp").writeText(stamp, StandardCharsets.UTF_8)
+
+            // Replace themes dir cleanly
+            if (themesRoot.exists()) themesRoot.deleteRecursively()
+            if (!tmpRoot.renameTo(themesRoot)) {
+                tmpRoot.copyRecursively(themesRoot, overwrite = true)
+                tmpRoot.deleteRecursively()
+            }
+            Log.i(TAG, "Rootless synced $count custom theme file(s) (stamp=$stamp)")
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to unpack custom themes bundle from $uri", t)
+            runCatching { tmpRoot.deleteRecursively() }
+            false
+        }
+    }
+
+    private fun collectCustomThemeIds(snap: Snapshot?, userThemes: List<SkinTheme>): Set<String> {
+        val customIds = LinkedHashSet<String>()
+        if (snap != null) customIds.addAll(snap.referencedCustomThemeIds())
+        for (t in userThemes) {
+            if (t.hasCustomNotes || t.hasCustomTrack || t.hasCustomEffects || t.hasCustomBg) {
+                customIds.add(t.id)
+            }
+        }
+        return customIds
+    }
+
+    private fun rebuildThemesBundleIfChanged(ctx: Context, customIds: Set<String>): String {
+        // Compute deterministic fingerprint of all custom theme files
+        val fp = StringBuilder()
+        val filesToPack = ArrayList<Pair<String, File>>()
+        for (tid in customIds.sorted()) {
+            val dir = ThemeManager.themeDir(ctx, tid)
+            if (!dir.isDirectory) continue
+            dir.walkTopDown().filter { it.isFile }.sortedBy { it.absolutePath }.forEach { f ->
+                val rel = f.relativeTo(dir).invariantSeparatorsPath
+                if (rel.isEmpty() || rel.contains("..")) return@forEach
+                val zipPath = "$tid/$rel"
+                filesToPack.add(zipPath to f)
+                fp.append(zipPath).append(':').append(f.length()).append(':').append(f.lastModified()).append(';')
+            }
+        }
+        val stamp = if (filesToPack.isEmpty()) "empty" else fp.toString().hashCode().toUInt().toString(16) + "_" + filesToPack.size
+        val bundleFile = File(ctx.filesDir, BUNDLE_FILE)
+        val stampFile = File(ctx.filesDir, BUNDLE_STAMP_FILE)
+        val existingStamp = if (stampFile.exists()) runCatching { stampFile.readText(StandardCharsets.UTF_8).trim() }.getOrDefault("") else ""
+        if (bundleFile.exists() && stamp == existingStamp) {
+            return stamp
+        }
+        val tmp = File(ctx.filesDir, "$BUNDLE_FILE.tmp")
+        try {
+            ZipOutputStream(BufferedOutputStream(FileOutputStream(tmp))).use { zos ->
+                for ((zipPath, f) in filesToPack) {
+                    zos.putNextEntry(ZipEntry(zipPath))
+                    FileInputStream(f).use { it.copyTo(zos) }
+                    zos.closeEntry()
+                }
+            }
+            if (bundleFile.exists()) bundleFile.delete()
+            if (!tmp.renameTo(bundleFile)) {
+                tmp.copyTo(bundleFile, overwrite = true)
+                tmp.delete()
+            }
+            stampFile.writeText(stamp, StandardCharsets.UTF_8)
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to rebuild custom themes bundle", t)
+            runCatching { tmp.delete() }
+        }
+        return stamp
+    }
+
+    private fun parseRev(cfgText: String): Long {
+        if (cfgText.isEmpty()) return 0L
+        for (line in cfgText.lineSequence()) {
+            val t = line.trim()
+            if (t.startsWith(Prefs.KEY_SYNC_REV + "=")) {
+                return t.substringAfter('=').trim().toLongOrNull() ?: 0L
+            }
+        }
+        return 0L
     }
 
     /** Called inside the game process itself to persist an in-game toggle without root. */
@@ -140,7 +438,7 @@ internal object SharedConfig {
     fun writeLocalInGame(ctx: Context, snap: Snapshot): Long {
         return try {
             val f = gameFile(ctx)
-            f.writeText(snap.toConfigText())
+            f.writeText(snap.toConfigText(), StandardCharsets.UTF_8)
             f.lastModified()
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to persist in-game config", t)

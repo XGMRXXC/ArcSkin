@@ -1,7 +1,7 @@
 # ArcSkin
 
-**ArcSkin** 是一款面向 Arcaea（`moe.low.arc`）的 **LSPosed（API 102）纯外观换肤与主题管理模块**。  
-模块采用零代码段补丁的纯数据指针重定向架构（GOT/PLT 贴图流重定向 + `.data.rel.ro` 虚表开关接入 + OpenGL ES 2 实时热换肤与 GPU FBO 动态背景着色器），支持**游戏内原生「设置 → 视觉」直接切换主题、多槽位自由混搭、以及自定义主题包（`.arcskin` / `.zip`）导入导出**。
+**ArcSkin** 是一款面向 Arcaea（`moe.low.arc`）的 **LSPosed / LSPatch（支持 Root 与免 Root 双模式）纯外观换肤与主题管理模块**。  
+模块同时提供 **libxposed API 102** 与 **传统 Xposed API 82/93** 双入口，采用零代码段补丁的纯数据指针重定向架构（GOT/PLT 贴图流重定向 + `.data.rel.ro` 虚表开关接入 + OpenGL ES 2 实时热换肤与 GPU FBO 动态背景着色器）以及**免 Root `ContentProvider` 主题包同步通道**，支持**游戏内原生「设置 → 视觉」直接切换主题、多槽位自由混搭、以及自定义主题包（`.arcskin` / `.zip`）导入导出**。
 
 > **免责声明**：本模块仅对本地贴图资源做视觉外观重定向与界面选项注入，不修改任何游戏逻辑、分数、判定或数值。请仅在本地离线练习环境使用，切勿用于任何违规用途。
 
@@ -27,11 +27,21 @@
 
 ## 安装与基础使用
 
-1. 前置环境：已安装支持 **Xposed API 102** 的框架（如 LSPosed / JingMatrix LSPosed 等）且设备为 `arm64-v8a`（Android 8.0+）。
-2. 从 [Releases](https://github.com/XGMRXXC/ArcSkin/releases) 下载最新 `ArcSkin-v*.apk` 并安装。
-3. 在 LSPosed 管理器中启用 **ArcSkin**，勾选作用域 **`Arcaea`（`moe.low.arc`）**。
-4. 打开 **ArcSkin** App（首次打开会自动写入默认配置与主题列表；若授予 Root 同步权限，App 内修改主题或导入主题包会自动推送到游戏数据目录）。
-5. **彻底重启 Arcaea**，即可生效；后续可直接在游戏内 **设置 → 视觉 →「ArcSkin 主题」** 一键切换。
+ArcSkin v2.4.0+ 同时兼容 **Root (LSPosed)** 与 **免 Root (LSPatch)** 两种运行环境，设备需为 `arm64-v8a`（Android 8.0+）。
+
+### 方式一：Root 环境（LSPosed，推荐）
+1. 从 [Releases](https://github.com/XGMRXXC/ArcSkin/releases) 下载最新 `ArcSkin-v*.apk` 并安装。
+2. 在 LSPosed 管理器中启用 **ArcSkin**（同时支持现代 API 102 与旧版 API 82/93 框架），勾选作用域 **`Arcaea`（`moe.low.arc`）**。
+3. 打开 **ArcSkin** App 一次（无需额外授予 App Root 权限，内置免 Root `ContentProvider` + 广播即可完成同步；若存在 Root 也会自动启用双通道兜底）。
+4. **彻底重启 Arcaea**，即可生效；后续可直接在游戏内 **设置 → 视觉 →「ArcSkin 主题」** 一键切换。
+
+### 方式二：免 Root 环境（LSPatch）
+1. 安装 **LSPatch Manager**（支持本地模式与集成模式）以及最新 `ArcSkin-v*.apk`。
+2. 在 LSPatch 中选择已安装的 Arcaea，推荐选择 **本地模式（Local Mode）**（便于后续随时更新 ArcSkin 与导入新 `.arcskin.zip` 皮肤包，无需重复重打包游戏），并根据需要勾选签名绕过选项后完成修补与安装。
+3. 在 LSPatch 管理器中为修补后的 Arcaea 勾选 **ArcSkin** 模块。
+4. 先打开一次 **ArcSkin** App（或保持游戏在后台时于 ArcSkin App 中导入/切换主题），模块会通过免 Root `ContentProvider` + URI 授权广播将配置与自定义皮肤包同步到游戏私有目录，并自动出现在游戏 **设置 → 视觉 →「ArcSkin 主题」** 中。
+
+> **免 Root / LSPatch 重要提示**：LSPatch 的原理是对目标 APK 重新打包并重签名，不同版本 Arcaea 可能存在额外的签名或完整性校验，且重签名客户端登录官方联机账号的风控风险高于 Root + LSPosed。建议免 Root 用户仅用于本地离线练习与测试，自行评估风险。
 
 ---
 

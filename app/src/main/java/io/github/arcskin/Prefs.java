@@ -7,6 +7,16 @@ public final class Prefs {
     public static final String FILE = "arcskin_prefs";
     public static final String ACTION_CONFIG = "io.github.arcskin.ACTION_CONFIG";
 
+    // Rootless ContentProvider IPC (works on LSPatch & LSPosed without su)
+    public static final String PROVIDER_AUTHORITY = "io.github.arcskin.provider";
+    public static final String PROVIDER_URI = "content://" + PROVIDER_AUTHORITY;
+    public static final String BUNDLE_URI = PROVIDER_URI + "/themes_bundle.zip";
+    public static final String METHOD_GET_STATE = "get_state";
+    public static final String EXTRA_CONFIG_TEXT = "config_text";
+    public static final String EXTRA_PRESETS_TEXT = "presets_text";
+    public static final String EXTRA_BUNDLE_STAMP = "bundle_stamp";
+    public static final String EXTRA_BUNDLE_URI = "bundle_uri";
+
     // Built-in slot source identifiers
     public static final String SRC_MINIMAL = "minimal";
     public static final String SRC_OFFICIAL_DARK = "official_dark";
