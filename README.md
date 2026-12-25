@@ -29,7 +29,7 @@
 
 1. 前置环境：已安装支持 **Xposed API 102** 的框架（如 LSPosed / JingMatrix LSPosed 等）且设备为 `arm64-v8a`（Android 8.0+）。
 2. 从 [Releases](https://github.com/XGMRXXC/ArcSkin/releases) 下载最新 `ArcSkin-v*.apk` 并安装。
-3. 在 LSPosed 管理器中启用 **ArcSkin**，勾选作用域 **`Arcaea`（`moe.low.arc`）** 或 **`moe.low.arcdark`**。
+3. 在 LSPosed 管理器中启用 **ArcSkin**，勾选作用域 **`Arcaea`（`moe.low.arc`）**。
 4. 打开 **ArcSkin** App（首次打开会自动写入默认配置与主题列表；若授予 Root 同步权限，App 内修改主题或导入主题包会自动推送到游戏数据目录）。
 5. **彻底重启 Arcaea**，即可生效；后续可直接在游戏内 **设置 → 视觉 →「ArcSkin 主题」** 一键切换。
 
