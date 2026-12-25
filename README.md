@@ -35,13 +35,55 @@ ArcSkin v2.4.0+ 同时兼容 **Root (LSPosed)** 与 **免 Root (LSPatch)** 两�
 3. 打开 **ArcSkin** App 一次（无需额外授予 App Root 权限，内置免 Root `ContentProvider` + 广播即可完成同步；若存在 Root 也会自动启用双通道兜底）。
 4. **彻底重启 Arcaea**，即可生效；后续可直接在游戏内 **设置 → 视觉 →「ArcSkin 主题」** 一键切换。
 
-### 方式二：免 Root 环境（LSPatch）
-1. 安装 **LSPatch Manager**（支持本地模式与集成模式）以及最新 `ArcSkin-v*.apk`。
-2. 在 LSPatch 中选择已安装的 Arcaea，推荐选择 **本地模式（Local Mode）**（便于后续随时更新 ArcSkin 与导入新 `.arcskin.zip` 皮肤包，无需重复重打包游戏），并根据需要勾选签名绕过选项后完成修补与安装。
-3. 在 LSPatch 管理器中为修补后的 Arcaea 勾选 **ArcSkin** 模块。
-4. 先打开一次 **ArcSkin** App（或保持游戏在后台时于 ArcSkin App 中导入/切换主题），模块会通过免 Root `ContentProvider` + URI 授权广播将配置与自定义皮肤包同步到游戏私有目录，并自动出现在游戏 **设置 → 视觉 →「ArcSkin 主题」** 中。
+### 方式二：免 Root 环境（LSPatch 详细使用教程）
 
-> **免 Root / LSPatch 重要提示**：LSPatch 的原理是对目标 APK 重新打包并重签名，不同版本 Arcaea 可能存在额外的签名或完整性校验，且重签名客户端登录官方联机账号的风控风险高于 Root + LSPosed。建议免 Root 用户仅用于本地离线练习与测试，自行评估风险。
+> **免 Root / LSPatch 重要提示**
+> 1. LSPatch 的原理是对目标游戏 APK 重新打包并重新签名，因此**安装修补包前需要卸载原版 Arcaea**（卸载会清除本地未云同步的数据，请务必提前备份！）。
+> 2. 不同版本 Arcaea 可能存在额外的签名或完整性校验，且重签名客户端登录官方联机账号的风控风险高于 Root + LSPosed。**强烈建议免 Root 用户仅用于本地离线练习与测试，使用风险自负。**
+
+#### 1. 准备工作
+1. 设备需为 **Android 8.0+ / `arm64-v8a`**。
+2. 下载并安装 **LSPatch 管理器**（推荐使用维护较新的分支，如 JingMatrix LSPatch 等支持 Android 13–16+ 的版本）以及最新 [Releases](https://github.com/XGMRXXC/ArcSkin/releases) 中的 **`ArcSkin-v2.4.0+.apk`**。
+3. （可选但推荐）若计划使用「本地模式」，需同时安装并启动 **Shizuku**（无线调试即可免 Root 激活，LSPatch 管理器通过 Shizuku 读取模块与管理作用域）。
+
+#### 2. 选择修补模式（本地模式 vs 集成模式）
+
+| 修补模式 | 优点 | 注意事项 |
+| --- | --- | --- |
+| **本地模式（Local Mode，强烈推荐）** | 后续升级 ArcSkin 或管理模块时**无需重新修补游戏**；与 ArcSkin App 配合导入 `.arcskin.zip` 主题包最顺滑 | 需保留 LSPatch 管理器（并开启 Shizuku 服务） |
+| **集成模式（Portable / Embedded Mode）** | 修补后的游戏自带 ArcSkin，无需运行 LSPatch / Shizuku 即可使用内置 3 套主题与游戏内直切 | 升级 ArcSkin 需重新修补游戏；若要导入外部 `.arcskin.zip` 皮肤包，仍需同时安装 ArcSkin App 用于同步 |
+
+#### 3. 修补并安装 Arcaea（以本地模式为例）
+1. 打开 **LSPatch**，切到底部 **「管理」** 页（首次使用需指定一个本地目录存放修补输出的 APK）。
+2. 点击右下角 **`+` 号**，选择 **「从已安装的应用中选择」**（或直接选择本地 Arcaea 安装包），找到 **`Arcaea`（`moe.low.arc`）**。
+3. 修补选项配置：
+   - **修补模式**：选择 **「本地模式」**（如用集成模式，则选择「集成模式」并在下方 **「嵌入模块」** 中勾选 `ArcSkin`）。
+   - **签名绕过（Signature Bypass）**：建议选择 **`Lv2（绕过 PM 与原生层签名校验）`**；若个别机型出现异常，可改试 `Lv1`。
+   - 其余选项保持默认即可，点击 **「开始修补」** 并等待完成（Arcaea 体积较大，通常需要 30 秒 – 2 分钟）。
+4. 修补完成后点击 **「安装」**：
+   - 若提示「签名不一致无法覆盖安装」，请先**确认已备份数据**，手动卸载原版 Arcaea 后再点击安装修补版。
+
+#### 4. 关联 ArcSkin 模块并启用
+- **本地模式**：在 LSPatch **「管理」→「应用」** 中点开已安装的 `Arcaea`，点击 **「模块作用域」**，勾选 **`ArcSkin`** 并保存。
+- **集成模式**：修补时已将 ArcSkin 嵌入，无需额外勾选，直接进入下一步即可。
+
+#### 5. 同步自定义皮肤包与游戏内热换肤（免 Root 关键技巧）
+1. 先打开一次 **ArcSkin App**，选择喜欢的主题，或点击 **「导入主题包」** 导入 `.arcskin.zip`（App 会自动将配置与主题包准备到免 Root `ContentProvider` 通道，无需任何 Root 权限）。
+2. 启动修补后的 **Arcaea**，进入 **「设置 → 视觉」** 翻到最后一页（「帧率」右侧），看到 **`ArcSkin 主题`** 即表示注入成功！直接点击即可在 **关闭 / 简约 / 官方全暗 / 官方全亮 / 自定义主题** 之间零重启热换肤。
+3. **Android 11+ 免 Root 同步小技巧**：如果导入了新的 `.arcskin.zip` 皮肤包后，冷启动游戏发现游戏内「ArcSkin 主题」菜单里还没出现新主题（部分系统会因包可见性限制冷启动直连 `ContentProvider`），只需：
+   - **保持 Arcaea 在后台运行**（不要杀掉进程）；
+   - 切到 **ArcSkin App**，点击 **「设置 → 立即重新同步主题库到游戏」**（或直接点选刚导入的主题）；
+   - ArcSkin 会通过带 `FLAG_GRANT_READ_URI_PERMISSION` 的实时广播穿透包可见性限制，直接把主题包流式解压进游戏私有目录，随后永久保留在游戏内菜单中！
+
+#### 6. LSPatch 常见问题排查
+- **修补后打开游戏闪退**：优先尝试在 LSPatch 中切换签名绕过等级（`Lv2` ↔ `Lv1`），并确认设备为 `arm64-v8a`；若使用集成模式，请确认下载的是 **`ArcSkin v2.4.0` 及以上版本**（旧版仅支持 API 102，不兼容经典 LSPatch）。
+- **游戏内「设置 → 视觉」看不到「ArcSkin 主题」**：
+  1. 确认在视觉设置里**向右翻到了最后一页**（「帧率」开关右侧）；
+  2. 本地模式请确认 LSPatch 管理器中已为 Arcaea 勾选 ArcSkin，且 Shizuku 服务正常运行；
+  3. 可在电脑通过 `adb logcat -s ArcSkin ArcSkinNative` 查看注入日志排查。
+- **之后更新了 ArcSkin 版本怎么操作**：
+  - 本地模式：直接覆盖安装新版 `ArcSkin.apk`，彻底重启 Arcaea 即可；
+  - 集成模式：安装新版 `ArcSkin.apk` 后，用 LSPatch 重新修补一次 Arcaea 并覆盖安装（因签名同为 LSPatch 签名，无需卸载重装）。
 
 ---
 
