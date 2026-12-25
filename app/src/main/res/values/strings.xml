@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ArcSkin</string>
+    <string name="module_description">将 Arcaea 游戏内音符、轨道与判定皮肤替换为极简深蓝发光风格（网页模拟器同款）</string>
+</resources>
