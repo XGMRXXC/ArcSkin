@@ -29,7 +29,7 @@ if (-not (Test-Path $apk)) { throw "Release APK not found: $apk" }
 Write-Host '== 3) Copy to dist/ ==' -ForegroundColor Cyan
 $dist = Join-Path $root 'dist'
 New-Item -ItemType Directory -Force -Path $dist | Out-Null
-$out = Join-Path $dist 'ArcSkin-v2.4.0.apk'
+$out = Join-Path $dist 'ArcSkin-v2.4.1.apk'
 Copy-Item $apk $out -Force
 Get-Item $out | ForEach-Object { "   {0}  {1:N2} MB" -f $_.Name, ($_.Length / 1MB) }
 

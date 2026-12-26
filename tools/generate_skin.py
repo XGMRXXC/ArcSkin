@@ -141,17 +141,20 @@ def make_hold_note(highlight: bool = False, dark_variant: bool = False) -> Image
     for x in range(W):
         nx = abs((x - (W - 1) * 0.5) / ((W - 1) * 0.5))  # 0 at center, 1 at edge
         if highlight:
-            edge_c = (112, 198, 255, 238)
-            mid_c = (204, 236, 255, 238)
+            # Actively held Hold: luminous bright ice-white glow (clear contrast vs unheld)
+            edge_c = (158, 224, 255, 252)
+            mid_c = (232, 248, 255, 252)
             core_c = (255, 255, 255, 255)
         elif dark_variant:
-            edge_c = (84, 152, 248, 215)
-            mid_c = (166, 214, 255, 212)
-            core_c = (242, 250, 255, 242)
+            # Unheld Hold (Conflict): restrained deeper sapphire translucent ribbon
+            edge_c = (62, 122, 218, 198)
+            mid_c = (118, 174, 238, 195)
+            core_c = (196, 224, 250, 225)
         else:
-            edge_c = (94, 164, 250, 218)
-            mid_c = (182, 224, 255, 216)
-            core_c = (246, 252, 255, 244)
+            # Unheld Hold (Light): restrained medium-blue translucent ribbon
+            edge_c = (72, 136, 228, 202)
+            mid_c = (132, 186, 242, 198)
+            core_c = (206, 230, 252, 228)
 
         if nx > 0.96:
             # Crisp thin outer edge anti-alias
@@ -392,8 +395,8 @@ def make_lane_hit() -> Image.Image:
     for y in range(H):
         # y=0 top (far), y=255 bottom (at judgement line)
         t = y / max(1, H - 1)
-        a = (t ** 2.3) * 125.0
-        col = lerp_rgba((64, 146, 255, 0), (176, 226, 255, 130), t)
+        a = (t ** 2.1) * 155.0
+        col = lerp_rgba((68, 152, 255, 0), (190, 234, 255, 160), t)
         px[0, y] = (col[0], col[1], col[2], clamp_u8(a))
     return im
 
@@ -422,8 +425,14 @@ def make_arc_body(highlight: bool = False) -> Image.Image:
     """
     247x340 Arc ribbon texture (shared by 3D solid Arcs & gray trace skylines).
     Must stay 100% solid across the full width (no alpha=0 cutouts, which punch
-    hollow holes into the 3D prism faces). Uses a crisp luminous ridge with
-    clean flat-luminous web-simulator shading and subtle anti-aliased 2px borders.
+    hollow holes into the 3D prism faces).
+
+    Clearly distinguishes UNHELD / MISSED vs ACTIVELY HELD arcs:
+      - arc_body.png (highlight=False): restrained deeper matte-translucent ribbon
+        (~58-68% luminance, alpha ~210) so approaching / unheld arcs have calm, rich color.
+      - arc_body_hi.png (highlight=True): brilliant full-brightness white-edged luminous
+        ribbon (96-100% luminance, alpha 255 + crisp bright center & outer specular edges),
+        matching official Arcaea's unmistakable held-vs-unheld contrast.
     """
     W, H = 247, 340
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
@@ -432,15 +441,30 @@ def make_arc_body(highlight: bool = False) -> Image.Image:
     for x in range(W):
         nx = abs((x - half) / half)  # 0 at center seam (x=123), 1 at outer edges (x=0, 246)
         if x == 0 or x == W - 1:
-            col = (220, 230, 245, 130)
+            col = (245, 252, 255, 200) if highlight else (130, 140, 158, 125)
         elif highlight:
-            # Actively held arc: brilliant clean white-luminous ribbon
-            v = clamp_u8(lerp(255, 242, nx * 0.4))
-            col = (v, clamp_u8(min(255, v + 2)), 255, 255)
+            # Actively held arc: full-brightness white-luminous body with radiant center seam & edges
+            if nx < 0.08:
+                col = (255, 255, 255, 255)
+            elif nx > 0.72:
+                t = (nx - 0.72) / 0.28
+                v = clamp_u8(lerp(244, 255, t ** 0.75))
+                col = (v, v, 255, 255)
+            else:
+                # Slight bright trough between white center ridge and bright white outer rails
+                t = (nx - 0.08) / 0.64
+                v = clamp_u8(lerp(252, 240, math.sin(t * math.pi)))
+                col = (v, clamp_u8(min(255, v + 3)), 255, 255)
         else:
-            # Clean, solid, vibrant flat-luminous web-simulator ribbon (zero muddy dark borders)
-            v = clamp_u8(lerp(248, 224, nx ** 1.2))
-            col = (v, clamp_u8(min(255, v + 2)), clamp_u8(min(255, v + 6)), 244)
+            # Unheld / approaching arc: distinctly deeper, calmer semi-translucent body
+            if nx < 0.06:
+                # Subtle slim center ridge for clean 3D shape readability
+                t = nx / 0.06
+                v = clamp_u8(lerp(186, 162, t))
+                col = (v, clamp_u8(v + 3), clamp_u8(v + 8), 218)
+            else:
+                v = clamp_u8(lerp(162, 134, nx ** 1.15))
+                col = (v, clamp_u8(v + 3), clamp_u8(v + 8), 206)
         for y in range(H):
             px[x, y] = col
     return im
@@ -461,16 +485,16 @@ def make_ingame_atlas() -> Image.Image:
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     px = im.load()
 
-    # arc_left (0..255): clean soft-lit facet (no muddy dark outline)
+    # arc_left (0..255): clean shaded 3D facet (~62% luminance, matching official facet contrast without muddy black edges)
     for i in range(256):
         edge = min(i, 255 - i)
-        if edge < 6:
-            t = edge / 6.0
-            a = clamp_u8(lerp(210, 252, t))
-            v = clamp_u8(lerp(200, 224, t))
-            px[i, 0] = (v, clamp_u8(v + 3), clamp_u8(v + 8), a)
+        if edge < 5:
+            t = edge / 5.0
+            a = clamp_u8(lerp(185, 245, t))
+            v = clamp_u8(lerp(132, 156, t))
+            px[i, 0] = (v, clamp_u8(v + 4), clamp_u8(v + 10), a)
         else:
-            px[i, 0] = (224, 228, 234, 252)
+            px[i, 0] = (156, 160, 168, 245)
 
     # arc_right (257..512): pure crisp luminous facet
     for i in range(256):
@@ -723,8 +747,9 @@ def render_minimal_hit_frame(
     double_ring: bool = False,
 ) -> Image.Image:
     """
-    Renders one compact, high-contrast super-sampled frame of the minimalist hit ring:
-    - Compact radius (0.062 -> 0.215 of cell) so bursts never bloat or cover adjacent lanes.
+    Renders one super-sampled frame of the minimalist hit/hold ring at OFFICIAL Arcaea scale:
+    - Official-matched radius (0.145 -> 0.415 of cell, ~83% diameter) so Tap & Hold
+      effects stay unmistakably visible while staying visually clean and uncluttered.
     - Pure white core ring + bright aqua-cyan halo for crisp separation from dark-blue BG.
     """
     S = 2
@@ -733,14 +758,14 @@ def render_minimal_hit_frame(
     p = max(0.0, min(1.0, p))
 
     # Keep ring crisp & luminous through main expansion, then dissolve cleanly at tail
-    fade = max(0.0, 1.0 - p) ** 1.12
-    if p > 0.80:
-        fade *= max(0.0, 1.0 - (p - 0.80) / 0.20)
-    ease = 1.0 - (max(0.0, 1.0 - p) ** 2.3)
+    fade = max(0.0, 1.0 - p) ** 1.05
+    if p > 0.82:
+        fade *= max(0.0, 1.0 - (p - 0.82) / 0.18)
+    ease = 1.0 - (max(0.0, 1.0 - p) ** 2.25)
 
-    # Compact radius (~60% of earlier huge ring)
-    r_min = sz * 0.062
-    r_max = sz * 0.215
+    # Full official-scale hit / hold ring radius
+    r_min = sz * 0.145
+    r_max = sz * 0.415
     R = lerp(r_min, r_max, ease)
 
     frame = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
@@ -748,39 +773,49 @@ def render_minimal_hit_frame(
     # 1. Bright aqua-cyan luminous halo (clearly separates from deep navy/sapphire BG)
     glow = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
     gd = ImageDraw.Draw(glow)
-    ga = clamp_u8(fade * 235.0)
-    lw_glow = max(5, int(round(sz * 0.018)))
+    ga = clamp_u8(fade * 245.0)
+    lw_glow = max(7, int(round(sz * 0.028)))
     if ga > 2:
         gd.ellipse([cx - R, cy - R, cx + R, cy + R], outline=(*glow_rgb, ga), width=lw_glow)
-        # Compact crisp impact glow on initial frames (p < 0.22)
-        if p < 0.22:
-            sp_f = (1.0 - p / 0.22) ** 1.5
-            sr = sz * (0.036 + 0.020 * (1.0 - sp_f))
+        # Clean impact flash on initial frames (p < 0.25)
+        if p < 0.25:
+            sp_f = (1.0 - p / 0.25) ** 1.4
+            sr = sz * (0.075 + 0.045 * (1.0 - sp_f))
             gd.ellipse(
                 [cx - sr, cy - sr, cx + sr, cy + sr],
-                fill=(*glow_rgb, clamp_u8(sp_f * 210.0)),
+                fill=(*glow_rgb, clamp_u8(sp_f * 225.0)),
             )
-    glow = glow.filter(ImageFilter.GaussianBlur(radius=sz * 0.014))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=sz * 0.022))
     frame.alpha_composite(glow)
 
     # 2. Razor-crisp pure white primary ring + optional bright inner ring (for SFX arctaps)
+    # Draw subtle horizontal impact flash on separate RGBA layer so it alpha-composites cleanly without cutting the ring
+    if p < 0.16:
+        flare = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
+        fd = ImageDraw.Draw(flare)
+        hl = sz * (0.18 + 0.14 * (p / 0.16))
+        ha = clamp_u8(((1.0 - p / 0.16) ** 1.5) * 215.0)
+        if ha > 2:
+            fd.line([(cx - hl, cy), (cx + hl, cy)], fill=(*ring_rgb, ha), width=max(3, int(round(sz * 0.012))))
+            frame.alpha_composite(flare)
+
     d = ImageDraw.Draw(frame)
     ra = clamp_u8(fade * 255.0)
-    lw = max(3, int(round(sz * 0.0110)))
+    lw = max(4, int(round(sz * 0.0155)))
     if ra > 2:
         d.ellipse([cx - R, cy - R, cx + R, cy + R], outline=(*ring_rgb, ra), width=lw)
 
         if double_ring:
             R2 = R * 0.68
-            ra2 = clamp_u8(fade * 210.0)
-            lw2 = max(2, int(round(sz * 0.0075)))
+            ra2 = clamp_u8(fade * 220.0)
+            lw2 = max(3, int(round(sz * 0.0105)))
             d.ellipse([cx - R2, cy - R2, cx + R2, cy + R2], outline=(*glow_rgb, ra2), width=lw2)
 
         # 8 crisp white radial tick marks intersecting the ring at 22.5° + k*45°
-        ta = clamp_u8(fade * 235.0)
-        tlw = max(2, int(round(sz * 0.0075)))
-        tick_half = sz * 0.020 * (1.0 - 0.25 * p)
-        r0 = max(2.0, R - tick_half)
+        ta = clamp_u8(fade * 245.0)
+        tlw = max(3, int(round(sz * 0.0105)))
+        tick_half = sz * 0.036 * (1.0 - 0.22 * p)
+        r0 = max(3.0, R - tick_half)
         r1 = R + tick_half
         for k in range(8):
             ang = k * (math.pi * 0.25) + (math.pi * 0.125)
@@ -791,16 +826,12 @@ def render_minimal_hit_frame(
                 width=tlw,
             )
 
-        # Compact bright white center spark on frames 0..3 only
-        if p < 0.20:
-            cf = (1.0 - p / 0.20) ** 1.6
-            cr = sz * 0.018 * cf + 2.0
+        # Crisp bright white center spark on initial frames
+        if p < 0.22:
+            cf = (1.0 - p / 0.22) ** 1.5
+            cr = sz * 0.038 * cf + 3.0
             ca_core = clamp_u8(cf * 255.0)
             d.ellipse([cx - cr, cy - cr, cx + cr, cy + cr], fill=(255, 255, 255, ca_core))
-            if p < 0.14:
-                hl = sz * (0.095 + 0.075 * (p / 0.14))
-                ha = clamp_u8(((1.0 - p / 0.14) ** 1.6) * 200.0)
-                d.line([(cx - hl, cy), (cx + hl, cy)], fill=(*ring_rgb, ha), width=max(2, lw - 1))
 
     return frame.resize((cell_size, cell_size), Image.LANCZOS)
 
@@ -826,7 +857,7 @@ def make_note_hit_sheet(
 
 
 def make_touch_effect_sheet() -> Image.Image:
-    """512x512 (4x4, 14 active frames) compact high-contrast white-cyan touch ripple."""
+    """512x512 (4x4, 14 active frames) official-scale minimalist white-cyan touch ripple."""
     cols, rows, cell, active = 4, 4, 128, 14
     sheet = Image.new("RGBA", (cols * cell, rows * cell), (0, 0, 0, 0))
     S = 2
@@ -835,13 +866,13 @@ def make_touch_effect_sheet() -> Image.Image:
     for idx in range(active):
         p = idx / max(1, active - 1)
         ease = 1.0 - (1.0 - p) ** 2.2
-        fade = (1.0 - p) ** 1.25
-        R = lerp(sz * 0.11, sz * 0.30, ease)
+        fade = (1.0 - p) ** 1.2
+        R = lerp(sz * 0.16, sz * 0.44, ease)
         fr = Image.new("RGBA", (sz, sz), (0, 0, 0, 0))
         d = ImageDraw.Draw(fr)
-        a = clamp_u8(fade * 230.0)
+        a = clamp_u8(fade * 240.0)
         if a > 2:
-            d.ellipse([cx - R, cy - R, cx + R, cy + R], outline=(235, 250, 255, a), width=4)
+            d.ellipse([cx - R, cy - R, cx + R, cy + R], outline=(235, 250, 255, a), width=5)
         sheet.paste(fr.resize((cell, cell), Image.LANCZOS), ((idx % cols) * cell, (idx // cols) * cell))
     return sheet
 
@@ -860,7 +891,7 @@ def make_challenge_ring_sheet() -> Image.Image:
 
 
 def make_minimal_arc_plist(r0: float, g0: float, b0: float, r1: float, g1: float, b1: float) -> str:
-    """Sleek minimalist ice-blue Arc hold sparkle plist (smaller, cleaner, non-cluttering)."""
+    """Minimalist ice-blue Arc hold sparkle plist at OFFICIAL Arcaea particle size (simplified geometry, full visibility)."""
     return f"""<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -894,25 +925,25 @@ def make_minimal_arc_plist(r0: float, g0: float, b0: float, r1: float, g1: float
 \t<key>finishColorVarianceRed</key>
 \t<real>0</real>
 \t<key>finishParticleSize</key>
-\t<real>14</real>
+\t<real>52</real>
 \t<key>finishParticleSizeVariance</key>
-\t<real>0</real>
+\t<real>8</real>
 \t<key>gravityx</key>
 \t<real>0</real>
 \t<key>gravityy</key>
 \t<real>0</real>
 \t<key>maxParticles</key>
-\t<real>4</real>
+\t<real>10</real>
 \t<key>maxRadius</key>
 \t<real>0</real>
 \t<key>maxRadiusVariance</key>
 \t<real>0</real>
 \t<key>minRadius</key>
-\t<real>10</real>
+\t<real>26</real>
 \t<key>particleLifespan</key>
-\t<real>0.36</real>
+\t<real>0.42</real>
 \t<key>particleLifespanVariance</key>
-\t<real>0</real>
+\t<real>0.05</real>
 \t<key>radialAccelVariance</key>
 \t<real>0</real>
 \t<key>radialAcceleration</key>
@@ -930,9 +961,9 @@ def make_minimal_arc_plist(r0: float, g0: float, b0: float, r1: float, g1: float
 \t<key>rotationStartVariance</key>
 \t<real>90</real>
 \t<key>sourcePositionVariancex</key>
-\t<real>6</real>
+\t<real>16</real>
 \t<key>sourcePositionVariancey</key>
-\t<real>8</real>
+\t<real>18</real>
 \t<key>sourcePositionx</key>
 \t<real>320</real>
 \t<key>sourcePositiony</key>
@@ -942,7 +973,7 @@ def make_minimal_arc_plist(r0: float, g0: float, b0: float, r1: float, g1: float
 \t<key>speedVariance</key>
 \t<real>0</real>
 \t<key>startColorAlpha</key>
-\t<real>0.85</real>
+\t<real>0.95</real>
 \t<key>startColorBlue</key>
 \t<real>{b0:.2f}</real>
 \t<key>startColorGreen</key>
@@ -950,17 +981,17 @@ def make_minimal_arc_plist(r0: float, g0: float, b0: float, r1: float, g1: float
 \t<key>startColorRed</key>
 \t<real>{r0:.2f}</real>
 \t<key>startColorVarianceAlpha</key>
-\t<real>0.15</real>
+\t<real>0.05</real>
 \t<key>startColorVarianceBlue</key>
-\t<real>0.05</real>
+\t<real>0.04</real>
 \t<key>startColorVarianceGreen</key>
-\t<real>0.05</real>
+\t<real>0.04</real>
 \t<key>startColorVarianceRed</key>
-\t<real>0.05</real>
+\t<real>0.04</real>
 \t<key>startParticleSize</key>
-\t<real>60</real>
+\t<real>175</real>
 \t<key>startParticleSizeVariance</key>
-\t<real>8</real>
+\t<real>24</real>
 \t<key>tangentialAccelVariance</key>
 \t<real>0</real>
 \t<key>tangentialAcceleration</key>
@@ -975,6 +1006,7 @@ def make_minimal_arc_plist(r0: float, g0: float, b0: float, r1: float, g1: float
 
 
 def make_particle_arc() -> Image.Image:
+    """64x64 full-frame clean minimalist starlight flare (matches official particle_arc coverage)."""
     W = H = 64
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     px = im.load()
@@ -984,12 +1016,13 @@ def make_particle_arc() -> Image.Image:
             dx = (x - c) / c
             dy = (y - c) / c
             r = math.hypot(dx, dy)
-            # Sleek, delicate radial sparkle + sharp 4-point pinpoint glint
-            core = max(0.0, 1.0 - r / 0.52) ** 2.6
-            star1 = math.exp(-abs(dx) * 18.0) * max(0.0, 1.0 - abs(dy) * 1.15)
-            star2 = math.exp(-abs(dy) * 18.0) * max(0.0, 1.0 - abs(dx) * 1.15)
-            val = min(1.0, core * 0.95 + (star1 + star2) * 0.72)
-            px[x, y] = (255, 255, 255, clamp_u8(val * 240.0))
+            # Full-frame clean luminous core + crisp minimalist 4-point cross flare (no noise/clutter)
+            core = max(0.0, 1.0 - r / 0.88) ** 2.1
+            inner_hot = max(0.0, 1.0 - r / 0.36) ** 1.6
+            star_h = math.exp(-abs(dy) * 9.5) * max(0.0, 1.0 - abs(dx) * 0.98)
+            star_v = math.exp(-abs(dx) * 9.5) * max(0.0, 1.0 - abs(dy) * 0.98)
+            val = min(1.0, core * 0.72 + inner_hot * 0.65 + (star_h + star_v) * 0.78)
+            px[x, y] = (255, 255, 255, clamp_u8(val * 255.0))
     return im
 
 
